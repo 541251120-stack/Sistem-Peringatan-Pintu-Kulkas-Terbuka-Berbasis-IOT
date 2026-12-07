@@ -1,0 +1,1299 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Alarm Pintu Kulkas</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: kiri = adegan rumah (kulkas + penghuni) dan HP; kanan = isi ESP32, pengaturan, serial. Di bawahnya rangkaian dan kode. */
+:root {
+  --bg: #eef2f3;
+  --surface: #fafcfc;
+  --fg: #12262c;
+  --muted: #566b72;
+  --line: #d2dcdf;
+  --accent: #0e7c86;
+  --accent-fg: #ffffff;
+  --alarm: #c8420f;
+  --alarm-fg: #ffffff;
+  --ok: #2b7a4b;
+  --code-bg: #0f1c20;
+  --code-fg: #d6e6ea;
+  --code-dim: #7f979e;
+  --wall: #dcebee;
+  --floor: #c2d4d8;
+  --fridge-body: #c4d2d6;
+  --fridge-door: #e8f0f2;
+  --fridge-edge: #8aa0a7;
+  --interior: #d9edf0;
+  --interior-lit: #fff6d6;
+  --shelf: #a9bec4;
+  --magnet: #c43d62;
+  --cold: #3fa7cc;
+  --bezel: #223238;
+  --skin: #e8b88e;
+  --hair: #3b2a22;
+  --pants: #46606b;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1417;
+    --surface: #141e22;
+    --fg: #e4eef0;
+    --muted: #93a8ae;
+    --line: #263439;
+    --accent: #3cc3cf;
+    --accent-fg: #04181a;
+    --alarm: #ff7a45;
+    --alarm-fg: #1a0a03;
+    --ok: #5fd08d;
+    --code-bg: #0a1013;
+    --code-fg: #d6e6ea;
+    --code-dim: #6f878e;
+    --wall: #15262b;
+    --floor: #0f1b1f;
+    --fridge-body: #2a3a40;
+    --fridge-door: #3a4d54;
+    --fridge-edge: #5d757d;
+    --interior: #1b3238;
+    --interior-lit: #5a5330;
+    --shelf: #4a636b;
+    --magnet: #ff6f93;
+    --cold: #7fd7ee;
+    --bezel: #060b0d;
+    --pants: #5d7882;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1417;
+  --surface: #141e22;
+  --fg: #e4eef0;
+  --muted: #93a8ae;
+  --line: #263439;
+  --accent: #3cc3cf;
+  --accent-fg: #04181a;
+  --alarm: #ff7a45;
+  --alarm-fg: #1a0a03;
+  --ok: #5fd08d;
+  --code-bg: #0a1013;
+  --code-fg: #d6e6ea;
+  --code-dim: #6f878e;
+  --wall: #15262b;
+  --floor: #0f1b1f;
+  --fridge-body: #2a3a40;
+  --fridge-door: #3a4d54;
+  --fridge-edge: #5d757d;
+  --interior: #1b3238;
+  --interior-lit: #5a5330;
+  --shelf: #4a636b;
+  --magnet: #ff6f93;
+  --cold: #7fd7ee;
+  --bezel: #060b0d;
+  --pants: #5d7882;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.7rem, 4.5vw, 2.4rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+h2 { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; }
+h3 { font-family: var(--font-display); font-size: 0.78rem; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin-top: 10px; }
+
+.sim {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  margin-top: 26px;
+}
+.col { display: grid; gap: 16px; min-width: 0; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  min-width: 0;
+}
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+/* ---- Status ---- */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-weight: 600;
+  font-size: 0.95rem;
+  background: var(--bg);
+}
+.banner .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); flex: none; }
+[data-state="open"] .banner { border-color: var(--accent); }
+[data-state="open"] .banner .dot { background: var(--accent); }
+[data-state="alarm"] .banner { background: var(--alarm); border-color: var(--alarm); color: var(--alarm-fg); }
+[data-state="alarm"] .banner .dot { background: var(--alarm-fg); animation: pulse 0.6s steps(2, jump-none) infinite; }
+@keyframes pulse { 50% { opacity: 0.2; } }
+
+/* ---- Adegan rumah ---- */
+.scene {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 4px;
+  margin-top: 14px;
+  padding: 14px 10px 24px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(var(--wall) calc(100% - 44px), var(--floor) calc(100% - 44px));
+}
+.house, .person-stage { min-width: 0; }
+.fridge-btn {
+  display: block;
+  width: 100%;
+  max-width: 270px;
+  margin: 0 auto;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+  color: inherit;
+}
+.fridge-btn:disabled { cursor: not-allowed; }
+.fridge-btn svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+.shadow { fill: var(--fg); opacity: 0.12; }
+.f-body { fill: var(--fridge-body); stroke: var(--fridge-edge); stroke-width: 1.5; transition: stroke 0.2s; }
+[data-state="alarm"] .f-body { stroke: var(--alarm); stroke-width: 4; }
+.f-in { fill: var(--interior); transition: fill 0.4s; }
+[data-state="open"] .f-in, [data-state="alarm"] .f-in { fill: var(--interior-lit); }
+.shelf { stroke: var(--shelf); stroke-width: 3; }
+.f-door { fill: var(--fridge-door); stroke: var(--fridge-edge); stroke-width: 1.5; }
+.divider { stroke: var(--fridge-edge); stroke-width: 1.5; }
+.handle { fill: var(--fridge-edge); }
+.door {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transition: transform 0.55s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+[data-state="open"] .door, [data-state="alarm"] .door { transform: scaleX(0.2); }
+.magnet { fill: var(--magnet); }
+.reed { fill: var(--muted); transition: fill 0.2s; }
+[data-state="closed"] .reed { fill: var(--accent); }
+
+.cold { display: none; }
+[data-state="open"] .cold, [data-state="alarm"] .cold { display: block; }
+.cold circle { fill: var(--cold); opacity: 0; transform-box: fill-box; animation: drift 2.4s ease-in infinite; }
+.cold circle:nth-child(2n) { animation-delay: 0.6s; }
+.cold circle:nth-child(3n) { animation-delay: 1.2s; }
+.cold circle:nth-child(5n) { animation-delay: 1.8s; }
+@keyframes drift {
+  0% { opacity: 0; transform: translate(0, 0); }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(22px, 38px); }
+}
+.waves { opacity: 0; fill: none; stroke: var(--alarm); stroke-width: 3; stroke-linecap: round; transition: opacity 0.08s; }
+[data-buzz="1"] .waves { opacity: 1; }
+
+/* ---- Penghuni ---- */
+.person-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.bubble {
+  --bb: var(--line);
+  position: relative;
+  width: 100%;
+  max-width: 200px;
+  min-height: 3.6em;
+  display: grid;
+  place-items: center;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--bb);
+  background: var(--surface);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+}
+.bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--bb);
+  border-bottom: 1px solid var(--bb);
+  transform: translateX(-50%) rotate(45deg);
+}
+[data-state="alarm"][data-person="home"] .bubble { --bb: var(--alarm); }
+[data-person="away"] .bubble { color: var(--muted); }
+.person-svg { display: block; width: 100%; max-width: 170px; height: auto; overflow: visible; }
+.person { transition: transform 0.6s ease, opacity 0.6s ease; }
+[data-person="away"] .person { transform: translateX(150px); opacity: 0; }
+[data-person="walking"] .person { transition: transform 4s linear, opacity 1.2s ease; }
+.pin { transition: opacity 0.4s; opacity: 0; }
+[data-person="away"] .pin { opacity: 1; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; margin-top: 10px; font-size: 0.82rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--magnet); }
+.legend span + span::before { background: var(--accent); }
+
+.temp { margin-top: 14px; }
+.temp-top { display: flex; justify-content: space-between; gap: 10px; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+.temp-top output { font-family: var(--font-mono); color: var(--fg); font-variant-numeric: tabular-nums; }
+.tfill { height: 100%; width: 4%; border-radius: 5px; background: var(--accent); }
+
+/* ---- Kontrol ---- */
+.controls { display: grid; gap: 14px; margin-top: 16px; }
+.lbl { display: block; font-size: 0.78rem; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--surface); }
+.seg button { min-height: 40px; padding: 8px 14px; border: 0; background: none; color: var(--fg); font: 600 0.88rem var(--font-body); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+.seg button:disabled { opacity: 0.5; cursor: not-allowed; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn {
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  font: 600 0.95rem var(--font-body);
+  cursor: pointer;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.btn.small { min-height: 36px; padding: 6px 14px; font-size: 0.85rem; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.hint { font-size: 0.82rem; color: var(--muted); }
+
+/* ---- HP ---- */
+.phone {
+  position: relative;
+  max-width: 330px;
+  margin: 0 auto;
+  border: 9px solid var(--bezel);
+  border-radius: 34px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.phone.ring { animation: ring 0.6s; }
+@keyframes ring {
+  10%, 50%, 90% { transform: translateX(-4px) rotate(-1deg); }
+  30%, 70% { transform: translateX(4px) rotate(1deg); }
+  100% { transform: none; }
+}
+.phone-bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 18px 6px; font-size: 0.72rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.phone-bar .dots { display: flex; gap: 3px; }
+.phone-bar .dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--muted); }
+.phone-body { padding: 6px 12px 14px; }
+.notif {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 26px;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.25);
+  transform: translateY(-160%);
+  opacity: 0;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.35s;
+}
+.notif.show { transform: none; opacity: 1; }
+.notif-app { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.03em; opacity: 0.7; }
+.chat-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-weight: 600; font-size: 0.95rem; }
+.chat-head small { display: block; font-weight: 400; color: var(--muted); font-size: 0.78rem; line-height: 1.2; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; flex: none; }
+.chat { display: grid; gap: 8px; align-content: start; min-height: 170px; max-height: 240px; overflow-y: auto; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.chat-off { min-height: 170px; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--muted); font-size: 0.88rem; background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; }
+.msg { max-width: 90%; justify-self: start; padding: 8px 12px 6px; border-radius: 12px 12px 12px 4px; background: var(--surface); border: 1px solid var(--line); font-size: 0.9rem; overflow-wrap: anywhere; animation: pop 0.25s ease-out; }
+.msg.warn { border-color: var(--alarm); }
+.msg.ok { border-color: var(--ok); }
+.msg time { display: block; margin-top: 2px; text-align: right; font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+@keyframes pop { from { transform: translateY(6px); opacity: 0; } }
+.phone-note { margin-top: 12px; text-align: center; text-wrap: balance; }
+
+/* ---- Panel ESP32 ---- */
+.pinrow { display: grid; grid-template-columns: 5.5rem auto 1fr; gap: 6px 12px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.pinrow:last-of-type { border-bottom: 0; }
+.pinrow b { font-family: var(--font-mono); font-size: 0.85rem; font-weight: 500; }
+.chip { font-family: var(--font-mono); font-size: 0.82rem; font-weight: 500; padding: 2px 9px; border-radius: 6px; background: var(--line); color: var(--fg); min-width: 4.2rem; text-align: center; }
+.chip.on { background: var(--accent); color: var(--accent-fg); }
+.chip.alarm { background: var(--alarm); color: var(--alarm-fg); }
+.pinrow small { color: var(--muted); font-size: 0.82rem; min-width: 0; }
+
+.timer { margin-top: 14px; }
+.timer-top { display: flex; justify-content: space-between; gap: 10px; font-size: 0.85rem; color: var(--muted); }
+.timer-top output { font-family: var(--font-mono); color: var(--fg); font-variant-numeric: tabular-nums; }
+.scale { position: relative; height: 54px; }
+.track { position: absolute; left: 0; right: 0; top: 22px; height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+.fill { height: 100%; width: 0; background: var(--accent); border-radius: 5px; }
+[data-state="alarm"] .fill { background: var(--alarm); }
+.mk { position: absolute; top: 14px; bottom: 14px; width: 2px; margin-left: -1px; background: var(--fg); opacity: 0.8; }
+.mk-label { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 0.72rem; color: var(--muted); }
+.mk.top .mk-label { bottom: 100%; }
+.mk.bot .mk-label { top: 100%; }
+.mk.end .mk-label { left: auto; right: -1px; transform: none; }
+
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 0; padding-top: 14px; border-top: 1px dashed var(--line); }
+.stats div { min-width: 0; }
+.stats dt { font-size: 0.78rem; color: var(--muted); }
+.stats dd { margin: 0; font-family: var(--font-display); font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.setting label:not(.check) { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 0.92rem; }
+.setting label.sub { margin-top: 12px; }
+.setting output { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; margin: 10px 0 4px; accent-color: var(--accent); }
+.check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 0.9rem; font-weight: 500; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.setting .hint { margin-top: 4px; }
+.setting hr { border: 0; border-top: 1px dashed var(--line); margin: 16px 0 14px; }
+
+.log, pre.code {
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 0;
+}
+.log { height: 190px; overflow-y: auto; }
+.log div { overflow-wrap: anywhere; }
+.log .t { color: var(--code-dim); margin-right: 8px; }
+.log .warn { color: #ffb48a; font-weight: 500; }
+
+/* ---- Rangkaian & kode ---- */
+section.block { margin-top: 44px; }
+section.block > p { color: var(--muted); max-width: 64ch; margin-top: 8px; }
+.two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; margin-top: 18px; align-items: start; }
+.scroll-x { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+td code { font-family: var(--font-mono); font-size: 0.85rem; }
+.note { margin-top: 12px; font-size: 0.85rem; color: var(--muted); }
+svg.schem { width: 100%; height: auto; display: block; }
+svg.schem text { font-family: var(--font-mono); font-size: 12px; fill: var(--fg); }
+svg.schem .box { fill: var(--bg); stroke: var(--fridge-edge); stroke-width: 1.5; }
+svg.schem .sig { stroke: var(--accent); stroke-width: 2.5; fill: none; }
+svg.schem .gnd { stroke: var(--muted); stroke-width: 2.5; fill: none; }
+svg.schem circle { fill: var(--fg); }
+
+.steps { margin: 12px 0 0; padding-left: 1.2rem; display: grid; gap: 4px; }
+.steps-card { margin-top: 16px; }
+.steps-card h3 { margin-bottom: 4px; }
+.code-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 16px 0 10px; }
+pre.code { overflow-x: auto; max-height: 460px; white-space: pre; tab-size: 2; }
+
+@media (max-width: 760px) {
+  .sim, .two { grid-template-columns: minmax(0, 1fr); }
+  .pinrow { grid-template-columns: 5rem auto; }
+  .pinrow small { grid-column: 1 / -1; }
+}
+@media (max-width: 440px) {
+  .bubble { font-size: 0.78rem; padding: 6px 8px; }
+  .scene { padding-inline: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .door, .f-in, .f-body, .reed, .person, .notif { transition: none; }
+  [data-state="alarm"] .banner .dot { animation: none; }
+  .msg, .phone.ring { animation: none; }
+  .cold circle { animation: none; opacity: 0.6; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Alarm Pintu Kulkas</h1>
+    <p class="lede">Simulasi sistem peringatan berbasis ESP32, reed switch, buzzer, dan Telegram. Buka pintu kulkas, lalu pilih: tetap di rumah dan dengar buzzer, atau pergi dan hanya mengandalkan notifikasi di HP. Coba tombol skenario di bawah kulkas.</p>
+  </header>
+
+  <main class="sim" id="sim" data-state="closed" data-person="home" data-buzz="0">
+    <div class="col">
+      <div class="card">
+        <div class="banner"><span class="dot"></span><span id="bannerText" role="status">Pintu tertutup. Alarm siaga.</span></div>
+
+        <div class="scene">
+          <div class="house">
+            <button class="fridge-btn" id="fridge" type="button" aria-pressed="false" aria-label="Pintu kulkas tertutup. Klik untuk membuka.">
+              <svg viewBox="0 0 260 360" aria-hidden="true" focusable="false">
+                <ellipse class="shadow" cx="130" cy="349" rx="100" ry="6"/>
+                <rect class="f-body" x="40" y="16" width="180" height="326" rx="12"/>
+                <rect class="f-in" x="50" y="28" width="160" height="302" rx="5"/>
+                <line class="shelf" x1="50" y1="112" x2="210" y2="112"/>
+                <line class="shelf" x1="50" y1="192" x2="210" y2="192"/>
+                <line class="shelf" x1="50" y1="264" x2="210" y2="264"/>
+                <rect x="62" y="72" width="14" height="40" rx="3" fill="#e9a23b"/>
+                <rect x="80" y="80" width="14" height="32" rx="3" fill="#4d9ec2"/>
+                <rect x="120" y="88" width="34" height="24" rx="3" fill="#7bb369"/>
+                <rect x="166" y="78" width="28" height="34" rx="3" fill="#e9a23b"/>
+                <rect x="64" y="150" width="30" height="42" rx="3" fill="#4d9ec2"/>
+                <rect x="104" y="162" width="46" height="30" rx="3" fill="#7bb369"/>
+                <rect x="162" y="146" width="16" height="46" rx="3" fill="#e9a23b"/>
+                <rect x="70" y="226" width="60" height="38" rx="3" fill="#4d9ec2"/>
+                <rect x="142" y="238" width="50" height="26" rx="3" fill="#e9a23b"/>
+                <rect class="reed" x="211" y="36" width="8" height="18" rx="2"/>
+                <g class="door">
+                  <rect class="f-door" x="50" y="28" width="160" height="302" rx="5"/>
+                  <line class="divider" x1="50" y1="116" x2="210" y2="116"/>
+                  <rect class="handle" x="192" y="70" width="6" height="34" rx="3"/>
+                  <rect class="handle" x="192" y="132" width="6" height="64" rx="3"/>
+                  <rect class="magnet" x="199" y="36" width="9" height="18" rx="2"/>
+                </g>
+                <g class="cold">
+                  <circle cx="96" cy="296" r="5"/>
+                  <circle cx="120" cy="304" r="4"/>
+                  <circle cx="146" cy="294" r="6"/>
+                  <circle cx="172" cy="302" r="4"/>
+                  <circle cx="108" cy="310" r="3"/>
+                  <circle cx="160" cy="312" r="3"/>
+                  <circle cx="190" cy="298" r="5"/>
+                </g>
+                <g class="waves">
+                  <path d="M228 34 q10 10 0 20"/>
+                  <path d="M236 28 q16 16 0 32"/>
+                </g>
+              </svg>
+            </button>
+          </div>
+
+          <div class="person-stage">
+            <div class="bubble" id="bubble">Semua aman.</div>
+            <svg class="person-svg" viewBox="0 0 170 270" aria-hidden="true" focusable="false">
+              <ellipse class="shadow" cx="85" cy="258" rx="46" ry="6"/>
+              <g class="person">
+                <rect x="62" y="170" width="16" height="84" rx="8" fill="var(--pants)"/>
+                <rect x="92" y="170" width="16" height="84" rx="8" fill="var(--pants)"/>
+                <rect x="38" y="98" width="16" height="72" rx="8" fill="var(--accent)"/>
+                <rect x="116" y="98" width="16" height="72" rx="8" fill="var(--accent)"/>
+                <rect x="50" y="86" width="70" height="98" rx="26" fill="var(--accent)"/>
+                <circle cx="85" cy="58" r="26" fill="var(--skin)"/>
+                <path d="M59 56 a26 26 0 0 1 52 0 q-12 -12 -26 -10 q-14 -2 -26 10z" fill="var(--hair)"/>
+                <circle cx="76" cy="61" r="2.6" fill="#1c2a30"/>
+                <circle cx="94" cy="61" r="2.6" fill="#1c2a30"/>
+                <path d="M77 71 q8 7 16 0" stroke="#1c2a30" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+              </g>
+              <g class="pin">
+                <path d="M85 168 c-20 -26 -30 -42 -30 -60 a30 30 0 0 1 60 0 c0 18 -10 34 -30 60z" fill="var(--magnet)"/>
+                <circle cx="85" cy="108" r="11" fill="var(--surface)"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="legend"><span>Magnet (di pintu)</span><span>Reed switch (di rangka)</span></div>
+
+        <div class="temp">
+          <div class="temp-top"><span>Suhu dalam kulkas (ilustrasi)</span><output id="tempText">4,0 °C</output></div>
+          <div class="scale" style="height:10px"><div class="track" style="top:0"><div class="tfill" id="tempFill"></div></div></div>
+        </div>
+
+        <div class="controls">
+          <div>
+            <span class="lbl" id="posLbl">Posisi Anda</span>
+            <div class="seg" role="group" aria-labelledby="posLbl">
+              <button type="button" id="posHome" aria-pressed="true">Di rumah</button>
+              <button type="button" id="posAway" aria-pressed="false">Sedang pergi</button>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn primary" id="toggle" type="button">Buka pintu</button>
+            <button class="btn" id="goHome" type="button" hidden>Pulang dan tutup pintu</button>
+            <button class="btn small" id="scenario" type="button">Skenario: lupa tutup, lalu pergi</button>
+            <button class="btn small" id="reset" type="button">Ulang dari awal</button>
+          </div>
+          <p class="hint" id="doorHint">Klik kulkas atau tombol Buka pintu.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>HP Anda</h3>
+        <div class="phone" id="phone">
+          <div class="phone-bar"><span id="phoneClock">00:00</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+          <div class="notif" id="notif" aria-hidden="true"><span class="notif-app">Bot Alarm Kulkas</span><span id="notifText"></span></div>
+          <div class="phone-body">
+            <div class="chat-head">
+              <span class="avatar" aria-hidden="true">K</span>
+              <span>Bot Alarm Kulkas<small>bot</small></span>
+            </div>
+            <div class="chat" id="chat" role="log" aria-label="Pesan Telegram"></div>
+            <p class="chat-off" id="chatOff" hidden>Telegram dimatikan. Tidak ada pesan yang dikirim ke HP.</p>
+          </div>
+        </div>
+        <p class="hint phone-note" id="phoneNote"></p>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="card">
+        <h3>ESP32</h3>
+        <div class="pinrow"><b>GPIO 4</b><span class="chip" id="pin4">LOW</span><small id="pin4note">kontak tersambung, pintu tertutup</small></div>
+        <div class="pinrow"><b>GPIO 18</b><span class="chip" id="pin18">LOW</span><small id="pin18note">buzzer diam</small></div>
+        <div class="timer">
+          <div class="timer-top"><span>Waktu pintu terbuka (waktu simulasi)</span><output id="timerText">0,0 detik</output></div>
+          <div class="scale">
+            <div class="track"><div class="fill" id="fill"></div></div>
+            <div class="mk top" id="mkBuzz"><span class="mk-label">Buzzer</span></div>
+            <div class="mk bot" id="mkTg"><span class="mk-label">Telegram</span></div>
+          </div>
+        </div>
+        <dl class="stats">
+          <div><dt>Buzzer bunyi</dt><dd id="statAlarm">0 kali</dd></div>
+          <div><dt>Pesan Telegram</dt><dd id="statTg">0</dd></div>
+          <div><dt>Ditutup tepat waktu</dt><dd id="statOn">0</dd></div>
+          <div><dt>Ditutup terlambat</dt><dd id="statLate">0</dd></div>
+        </dl>
+      </div>
+
+      <div class="card setting">
+        <h3>Pengaturan</h3>
+        <span class="lbl" id="speedLbl">Kecepatan waktu simulasi</span>
+        <div class="seg" id="speedSeg" role="group" aria-labelledby="speedLbl">
+          <button type="button" data-speed="1" aria-pressed="false">1×</button>
+          <button type="button" data-speed="5" aria-pressed="true">5×</button>
+          <button type="button" data-speed="20" aria-pressed="false">20×</button>
+        </div>
+        <p class="hint" id="speedHint"></p>
+
+        <hr>
+        <label for="limit">Buzzer bunyi setelah <output id="limitOut">30 detik</output></label>
+        <input type="range" id="limit" min="5" max="60" step="1" value="30">
+        <p class="hint">Di kode menjadi <code>BATAS_WAKTU</code> dalam milidetik.</p>
+
+        <label class="check"><input type="checkbox" id="tgOn" checked> Kirim notifikasi Telegram</label>
+        <div id="tgSettings">
+          <label class="sub" for="tgLimit">Kirim pesan setelah <output id="tgLimitOut">60 detik</output></label>
+          <input type="range" id="tgLimit" min="10" max="180" step="1" value="60">
+          <label class="sub" for="tgRepeat">Ulangi pesan tiap <output id="tgRepeatOut">120 detik</output></label>
+          <input type="range" id="tgRepeat" min="30" max="600" step="10" value="120">
+        </div>
+
+        <hr>
+        <label class="check" style="margin-top:0"><input type="checkbox" id="sound" checked> Bunyikan suara di perangkat ini</label>
+        <p class="hint">Saat posisi Anda "Sedang pergi", buzzer sengaja tidak terdengar. Nada ping Telegram tetap berbunyi.</p>
+      </div>
+
+      <div class="card">
+        <h3>Serial Monitor (115200 baud)</h3>
+        <div class="log" id="log" role="log" aria-label="Serial Monitor"></div>
+      </div>
+    </div>
+  </main>
+
+  <section class="block">
+    <h2>Rangkaian</h2>
+    <p>Hanya tiga komponen. Reed switch dan buzzer masing-masing punya dua kaki, satu ke pin ESP32 dan satu ke GND. Tidak perlu resistor tambahan karena kode memakai pull-up internal. Notifikasi Telegram tidak butuh komponen tambahan, cukup WiFi bawaan ESP32.</p>
+    <div class="two">
+      <div class="card scroll-x">
+        <table>
+          <thead><tr><th>Komponen</th><th>Kaki</th><th>Ke ESP32</th></tr></thead>
+          <tbody>
+            <tr><td>Reed switch</td><td>kaki 1</td><td><code>GPIO 4</code></td></tr>
+            <tr><td>Reed switch</td><td>kaki 2</td><td><code>GND</code></td></tr>
+            <tr><td>Buzzer</td><td>+ (kaki panjang)</td><td><code>GPIO 18</code></td></tr>
+            <tr><td>Buzzer</td><td>&minus; (kaki pendek)</td><td><code>GND</code></td></tr>
+          </tbody>
+        </table>
+        <p class="note">Pasang magnet di pintu dan reed switch di rangka kulkas, berhadapan dan berjarak kurang dari 1 cm saat pintu tertutup. Kalau memakai buzzer aktif dan nadanya terdengar aneh, ganti <code>tone(PIN_BUZZER, NADA_BUZZER)</code> dengan <code>digitalWrite(PIN_BUZZER, HIGH)</code> dan <code>noTone(PIN_BUZZER)</code> dengan <code>digitalWrite(PIN_BUZZER, LOW)</code>.</p>
+      </div>
+      <div class="card">
+        <svg class="schem" viewBox="0 0 520 210" role="img" aria-label="Skema: GPIO 4 ke reed switch ke GND, GPIO 18 ke buzzer ke GND">
+          <rect class="box" x="16" y="16" width="150" height="178" rx="8"/>
+          <text x="91" y="44" text-anchor="middle" style="font-weight:500;font-size:14px">ESP32</text>
+          <text x="156" y="74" text-anchor="end">GPIO 4</text>
+          <text x="156" y="124" text-anchor="end">GPIO 18</text>
+          <text x="156" y="174" text-anchor="end">GND</text>
+          <path class="sig" d="M166 70 H290"/>
+          <path class="gnd" d="M400 70 H470"/>
+          <path class="sig" d="M166 120 H290"/>
+          <path class="gnd" d="M400 120 H470"/>
+          <path class="gnd" d="M166 170 H470"/>
+          <path class="gnd" d="M470 70 V170"/>
+          <rect class="box" x="290" y="50" width="110" height="40" rx="6"/>
+          <text x="345" y="75" text-anchor="middle">Reed switch</text>
+          <rect class="box" x="290" y="100" width="110" height="40" rx="6"/>
+          <text x="345" y="125" text-anchor="middle">Buzzer</text>
+          <circle cx="470" cy="70" r="4"/>
+          <circle cx="470" cy="120" r="4"/>
+          <circle cx="470" cy="170" r="4"/>
+          <text x="480" y="148">GND</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Kode program</h2>
+    <p>Untuk Arduino IDE. Kode mengikuti semua pengaturan di atas, termasuk apakah Telegram aktif. Geser slider, lalu salin.</p>
+
+    <div class="card steps-card" id="tgSteps">
+      <h3>Menyiapkan bot Telegram (sekali saja)</h3>
+      <ol class="steps">
+        <li>Di Telegram, cari <b>@BotFather</b>, kirim <code>/newbot</code>, lalu ikuti langkahnya. Anda mendapat <b>token</b> berupa deretan angka, titik dua, dan huruf.</li>
+        <li>Buka bot baru itu, tekan <b>Start</b>, dan kirim pesan apa saja. Tanpa ini bot tidak bisa mengirim pesan ke Anda.</li>
+        <li>Kirim pesan ke <b>@userinfobot</b>. Balasannya berisi angka <b>chat ID</b> Anda.</li>
+        <li>Isi <code>WIFI_SSID</code>, <code>WIFI_PASS</code>, <code>BOT_TOKEN</code>, dan <code>CHAT_ID</code> di kode. WiFi harus 2.4 GHz. Token itu rahasia, jangan dibagikan.</li>
+      </ol>
+    </div>
+
+    <div class="card steps-card">
+      <h3>Memasukkan kode ke ESP32</h3>
+      <ol class="steps">
+        <li>Pasang paket board ESP32 di Arduino IDE, lalu pilih <b>ESP32 Dev Module</b>.</li>
+        <li>Tempel kode di bawah, sambungkan ESP32 lewat kabel USB, lalu klik Upload.</li>
+        <li>Buka Serial Monitor dengan kecepatan 115200. Pada Telegram, <code>kode balasan 200</code> berarti pesan berhasil terkirim.</li>
+      </ol>
+    </div>
+
+    <div class="code-head">
+      <span class="hint" id="copyMsg" role="status">sketch.ino</span>
+      <button class="btn small" id="copy" type="button">Salin kode</button>
+    </div>
+    <pre class="code" id="code" tabindex="0" aria-label="Kode Arduino"></pre>
+  </section>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var sim = $('sim'), logEl = $('log'), chatEl = $('chat');
+
+  /* ---------- Kode Arduino (mengikuti pengaturan) ---------- */
+  function sketchBase(ms) {
+    return String.raw`/*
+  Peringatan Pintu Kulkas Terbuka
+  Komponen: ESP32, Reed Switch, Buzzer
+
+  Cara kerja:
+  - Reed switch + magnet dipasang di pintu kulkas.
+  - Pintu TERTUTUP -> magnet dekat -> kontak tersambung -> pin terbaca LOW
+  - Pintu TERBUKA  -> magnet jauh   -> kontak terputus  -> pin terbaca HIGH
+  - Jika pintu terbuka lebih lama dari BATAS_WAKTU, buzzer berbunyi
+    sampai pintu ditutup kembali.
+*/
+
+// ---------- Pengaturan pin ----------
+const int PIN_REED   = 4;    // Reed switch ke GPIO 4 (kaki lain ke GND)
+const int PIN_BUZZER = 18;   // Buzzer ke GPIO 18 (kaki lain ke GND)
+
+// ---------- Pengaturan waktu (milidetik) ----------
+const unsigned long BATAS_WAKTU = ${ms};  // pintu boleh terbuka selama ini
+const unsigned long DURASI_BEEP = 300;   // lama bunyi
+const unsigned long JEDA_BEEP   = 300;   // lama diam
+const int           NADA_BUZZER = 2000;  // frekuensi nada (Hz)
+
+// ---------- Variabel penyimpan kondisi ----------
+bool pintuTerbukaSebelumnya = false;
+unsigned long waktuMulaiTerbuka = 0;
+bool alarmAktif = false;
+
+bool buzzerNyala = false;
+unsigned long waktuGantiBeep = 0;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_REED, INPUT_PULLUP);  // pull-up internal ESP32
+  pinMode(PIN_BUZZER, OUTPUT);
+  noTone(PIN_BUZZER);
+
+  Serial.println("Sistem peringatan pintu kulkas siap.");
+}
+
+void loop() {
+  // HIGH = kontak terputus = pintu terbuka
+  bool pintuTerbuka = (digitalRead(PIN_REED) == HIGH);
+  unsigned long sekarang = millis();
+
+  // Pintu baru saja dibuka
+  if (pintuTerbuka && !pintuTerbukaSebelumnya) {
+    waktuMulaiTerbuka = sekarang;
+    Serial.println("Pintu kulkas TERBUKA. Mulai menghitung waktu...");
+  }
+
+  // Pintu baru saja ditutup
+  if (!pintuTerbuka && pintuTerbukaSebelumnya) {
+    alarmAktif = false;
+    noTone(PIN_BUZZER);
+    buzzerNyala = false;
+    Serial.println("Pintu kulkas TERTUTUP. Alarm mati.");
+  }
+
+  // Pintu terbuka terlalu lama -> aktifkan alarm
+  if (pintuTerbuka && !alarmAktif && (sekarang - waktuMulaiTerbuka >= BATAS_WAKTU)) {
+    alarmAktif = true;
+    waktuGantiBeep = sekarang;
+    Serial.println("PERINGATAN! Pintu kulkas terbuka terlalu lama. Tutup pintunya!");
+  }
+
+  // Bunyi "bip-bip" tanpa delay() supaya program tetap responsif
+  if (alarmAktif) {
+    unsigned long lamaFase = buzzerNyala ? DURASI_BEEP : JEDA_BEEP;
+    if (sekarang - waktuGantiBeep >= lamaFase) {
+      buzzerNyala = !buzzerNyala;
+      waktuGantiBeep = sekarang;
+      if (buzzerNyala) {
+        tone(PIN_BUZZER, NADA_BUZZER);
+      } else {
+        noTone(PIN_BUZZER);
+      }
+    }
+  }
+
+  pintuTerbukaSebelumnya = pintuTerbuka;
+  delay(20);  // jeda kecil agar pembacaan stabil
+}
+`;
+  }
+
+  function sketchTg(ms, tgMs, repMs) {
+    return String.raw`/*
+  Alarm Pintu Kulkas + Notifikasi Telegram
+  Komponen: ESP32, Reed Switch, Buzzer
+
+  Cara kerja:
+  - Pintu terbuka lebih dari BATAS_WAKTU      -> buzzer berbunyi (untuk yang ada di rumah)
+  - Pintu terbuka lebih dari BATAS_TELEGRAM   -> pesan Telegram dikirim ke HP
+  - Pintu masih terbuka                        -> pesan diulang tiap ULANG_TELEGRAM
+  - Pintu ditutup                              -> buzzer mati, Telegram memberi kabar "sudah ditutup"
+*/
+
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+
+// ---------- ISI DATA ANDA DI SINI ----------
+const char* WIFI_SSID = "NAMA_WIFI_ANDA";        // WiFi harus 2.4 GHz
+const char* WIFI_PASS = "PASSWORD_WIFI_ANDA";
+const char* BOT_TOKEN = "ISI_TOKEN_DARI_BOTFATHER";
+const char* CHAT_ID   = "ISI_CHAT_ID_ANDA";
+
+// ---------- Pengaturan pin ----------
+const int PIN_REED   = 4;    // Reed switch ke GPIO 4 (kaki lain ke GND)
+const int PIN_BUZZER = 18;   // Buzzer ke GPIO 18 (kaki lain ke GND)
+
+// ---------- Pengaturan waktu (milidetik) ----------
+const unsigned long BATAS_WAKTU     = ${ms};   // buzzer bunyi setelah pintu terbuka selama ini
+const unsigned long BATAS_TELEGRAM  = ${tgMs};   // notif Telegram pertama
+const unsigned long ULANG_TELEGRAM  = ${repMs};   // diulang selama pintu masih terbuka
+const unsigned long DURASI_BEEP     = 300;
+const unsigned long JEDA_BEEP       = 300;
+const int           NADA_BUZZER     = 2000;
+
+// ---------- Variabel kondisi ----------
+bool pintuTerbukaSebelumnya = false;
+unsigned long waktuMulaiTerbuka = 0;
+
+bool alarmAktif = false;
+bool buzzerNyala = false;
+unsigned long waktuGantiBeep = 0;
+
+bool telegramPernahKirim = false;
+unsigned long waktuTelegramTerakhir = 0;
+unsigned long waktuCobaWiFi = 0;
+
+// ---------- Kirim pesan ke Telegram ----------
+// Pesan tidak boleh mengandung tanda kutip ganda atau baris baru.
+bool kirimTelegram(const String& pesan) {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("WiFi belum tersambung, pesan Telegram tidak terkirim.");
+    return false;
+  }
+
+  WiFiClientSecure client;
+  client.setInsecure();  // tidak memeriksa sertifikat, cukup untuk proyek belajar
+
+  HTTPClient http;
+  String url = String("https://api.telegram.org/bot") + BOT_TOKEN + "/sendMessage";
+  if (!http.begin(client, url)) {
+    Serial.println("Gagal memulai koneksi ke Telegram.");
+    return false;
+  }
+
+  http.addHeader("Content-Type", "application/json");
+  String body = String("{\"chat_id\":\"") + CHAT_ID + "\",\"text\":\"" + pesan + "\"}";
+  int kode = http.POST(body);
+  http.end();
+
+  Serial.printf("Telegram: kode balasan %d\n", kode);  // 200 = berhasil
+  return kode == 200;
+}
+
+void sambungkanWiFi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  Serial.print("Menyambung ke WiFi");
+  unsigned long mulai = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - mulai < 15000) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println();
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("WiFi tersambung, IP: ");
+    Serial.println(WiFi.localIP());
+  } else {
+    Serial.println("WiFi gagal tersambung, akan dicoba lagi otomatis.");
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_REED, INPUT_PULLUP);
+  pinMode(PIN_BUZZER, OUTPUT);
+  noTone(PIN_BUZZER);
+
+  sambungkanWiFi();
+  waktuCobaWiFi = millis();
+  kirimTelegram("Alarm pintu kulkas aktif.");
+  Serial.println("Sistem peringatan pintu kulkas siap.");
+}
+
+void loop() {
+  unsigned long sekarang = millis();
+
+  // Sambungkan ulang WiFi jika terputus (dicoba tiap 10 detik)
+  if (WiFi.status() != WL_CONNECTED && sekarang - waktuCobaWiFi > 10000) {
+    Serial.println("WiFi terputus, mencoba menyambung ulang...");
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    waktuCobaWiFi = sekarang;
+  }
+
+  // HIGH = kontak terputus = pintu terbuka
+  bool pintuTerbuka = (digitalRead(PIN_REED) == HIGH);
+
+  // Pintu baru saja dibuka
+  if (pintuTerbuka && !pintuTerbukaSebelumnya) {
+    waktuMulaiTerbuka = sekarang;
+    Serial.println("Pintu kulkas TERBUKA. Mulai menghitung waktu...");
+  }
+
+  // Pintu baru saja ditutup
+  if (!pintuTerbuka && pintuTerbukaSebelumnya) {
+    alarmAktif = false;
+    noTone(PIN_BUZZER);
+    buzzerNyala = false;
+    Serial.println("Pintu kulkas TERTUTUP. Alarm mati.");
+
+    if (telegramPernahKirim) {
+      kirimTelegram("Pintu kulkas sudah ditutup. Aman.");
+    }
+    telegramPernahKirim = false;
+  }
+
+  // Terbuka terlalu lama -> buzzer
+  if (pintuTerbuka && !alarmAktif && (sekarang - waktuMulaiTerbuka >= BATAS_WAKTU)) {
+    alarmAktif = true;
+    waktuGantiBeep = sekarang;
+    Serial.println("PERINGATAN! Pintu kulkas terbuka terlalu lama. Tutup pintunya!");
+  }
+
+  // Terbuka lebih lama lagi -> kirim Telegram (pertama, lalu diulang berkala)
+  if (pintuTerbuka && (sekarang - waktuMulaiTerbuka >= BATAS_TELEGRAM)) {
+    bool waktunyaKirim = !telegramPernahKirim ||
+                         (sekarang - waktuTelegramTerakhir >= ULANG_TELEGRAM);
+    if (waktunyaKirim) {
+      unsigned long detik = (sekarang - waktuMulaiTerbuka) / 1000;
+      String pesan = String("PERINGATAN! Pintu kulkas sudah terbuka ") + detik + " detik. Segera tutup.";
+      if (kirimTelegram(pesan)) {
+        telegramPernahKirim = true;
+      }
+      // Dicatat meski gagal, supaya tidak mencoba terus tanpa jeda
+      waktuTelegramTerakhir = millis();
+    }
+  }
+
+  // Bunyi "bip-bip" tanpa delay()
+  if (alarmAktif) {
+    unsigned long lamaFase = buzzerNyala ? DURASI_BEEP : JEDA_BEEP;
+    if (millis() - waktuGantiBeep >= lamaFase) {
+      buzzerNyala = !buzzerNyala;
+      waktuGantiBeep = millis();
+      if (buzzerNyala) {
+        tone(PIN_BUZZER, NADA_BUZZER);
+      } else {
+        noTone(PIN_BUZZER);
+      }
+    }
+  }
+
+  pintuTerbukaSebelumnya = pintuTerbuka;
+  delay(20);
+}
+`;
+  }
+
+  /* ---------- Suara (WebAudio, mulai setelah klik) ---------- */
+  var audio = null;
+  function initAudio() {
+    if (audio) { if (audio.ctx.state === 'suspended') { try { audio.ctx.resume(); } catch (e) {} } return; }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ctx = new AC(), osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'square'; osc.frequency.value = 2000; gain.gain.value = 0;
+      osc.connect(gain); gain.connect(ctx.destination); osc.start();
+      audio = { ctx: ctx, gain: gain };
+    } catch (e) { audio = null; }
+  }
+  function sound(on) {
+    if (!audio) return;
+    var level = (on && $('sound').checked && !away) ? 0.05 : 0;
+    try { audio.gain.gain.setTargetAtTime(level, audio.ctx.currentTime, 0.005); } catch (e) {}
+  }
+  function ping() {
+    if (!audio || !$('sound').checked) return;
+    try {
+      var c = audio.ctx, t = c.currentTime;
+      [880, 1319].forEach(function (f, i) {
+        var o = c.createOscillator(), g = c.createGain(), s = t + i * 0.12;
+        o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, s);
+        g.gain.exponentialRampToValueAtTime(0.08, s + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, s + 0.3);
+        o.connect(g); g.connect(c.destination);
+        o.start(s); o.stop(s + 0.35);
+      });
+    } catch (e) {}
+  }
+
+  /* ---------- Keadaan simulasi ---------- */
+  var BEEP_ON = 300, BEEP_OFF = 300, TRAVEL = 4000;
+  var speed = 5, V = 0, lastReal = performance.now();
+  var limitMs = 30000, tgMs = 60000, repMs = 120000, tgOn = true;
+  var doorOpen = false, prevOpen = false, openedAt = 0;
+  var alarm = false, alarmThisCycle = false, buzz = false, tBeep = 0;
+  var tgSent = false, tgLast = 0, tgCount = 0, alarmCount = 0, onTime = 0, late = 0;
+  var away = false, traveling = false, travelStart = 0;
+  var temp = 4, pending = [], notifTimer = 0;
+
+  function dec(ms) { return (ms / 1000).toFixed(1).replace('.', ','); }
+  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+  function hhmm() { return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
+
+  function log(text, cls) {
+    var row = document.createElement('div');
+    var t = document.createElement('span');
+    t.className = 't';
+    t.textContent = new Date().toLocaleTimeString('en-GB');
+    var m = document.createElement('span');
+    if (cls) m.className = cls;
+    m.textContent = text;
+    row.appendChild(t); row.appendChild(m);
+    logEl.appendChild(row);
+    while (logEl.children.length > 60) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function addMsg(text, cls) {
+    var d = document.createElement('div');
+    d.className = 'msg' + (cls ? ' ' + cls : '');
+    d.appendChild(document.createTextNode(text));
+    var tm = document.createElement('time');
+    tm.textContent = hhmm();
+    d.appendChild(tm);
+    chatEl.appendChild(d);
+    while (chatEl.children.length > 40) chatEl.removeChild(chatEl.firstChild);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function showNotif(text) {
+    setText($('notifText'), text);
+    var n = $('notif'), p = $('phone');
+    n.classList.add('show');
+    p.classList.remove('ring'); void p.offsetWidth; p.classList.add('ring');
+    clearTimeout(notifTimer);
+    notifTimer = setTimeout(function () { n.classList.remove('show'); }, 3800);
+  }
+
+  /* Pesan sampai ke HP setelah jeda singkat, seperti pengiriman sungguhan */
+  function sendTg(text, cls) {
+    var id = setTimeout(function () {
+      addMsg(text, cls);
+      showNotif(text);
+      ping();
+      log('Telegram: kode balasan 200');
+      tgCount++;
+    }, 700);
+    pending.push(id);
+  }
+
+  function setBuzz(on) { buzz = on; sound(on); }
+
+  /* ---------- Logika (sama dengan loop() di sketch) ---------- */
+  function tick() {
+    var real = performance.now();
+    var dt = real - lastReal; lastReal = real;
+    V += dt * speed;
+    var now = V;
+
+    if (traveling && (real - travelStart) >= TRAVEL) {
+      traveling = false; doorOpen = false;
+      setAway(false);
+    }
+
+    if (doorOpen && !prevOpen) {
+      openedAt = now; alarmThisCycle = false;
+      log('Pintu kulkas TERBUKA. Mulai menghitung waktu...');
+    }
+    if (!doorOpen && prevOpen) {
+      alarm = false; setBuzz(false);
+      log('Pintu kulkas TERTUTUP. Alarm mati.');
+      if (alarmThisCycle) { late++; } else { onTime++; }
+      if (tgOn && tgSent) { sendTg('Pintu kulkas sudah ditutup. Aman.', 'ok'); }
+      tgSent = false;
+    }
+    if (doorOpen && !alarm && now - openedAt >= limitMs) {
+      alarm = true; alarmThisCycle = true; tBeep = real; alarmCount++;
+      log('PERINGATAN! Pintu kulkas terbuka terlalu lama. Tutup pintunya!', 'warn');
+    }
+    if (tgOn && doorOpen && now - openedAt >= tgMs) {
+      if (!tgSent || now - tgLast >= repMs) {
+        var s = Math.floor((now - openedAt) / 1000);
+        sendTg('PERINGATAN! Pintu kulkas sudah terbuka ' + s + ' detik. Segera tutup.', 'warn');
+        tgSent = true; tgLast = now;
+      }
+    }
+    if (alarm) {
+      var phase = buzz ? BEEP_ON : BEEP_OFF;
+      if (real - tBeep >= phase) { setBuzz(!buzz); tBeep = real; }
+    }
+    prevOpen = doorOpen;
+
+    /* Suhu dalam kulkas: hanya ilustrasi, bukan hasil pengukuran */
+    var dtV = dt * speed / 1000;
+    if (doorOpen) temp += (20 - temp) * (1 - Math.exp(-dtV / 100));
+    else temp += (4 - temp) * (1 - Math.exp(-dtV / 40));
+
+    render(real);
+  }
+
+  var lastState = '';
+  var BANNER = {
+    closed: 'Pintu tertutup. Alarm siaga.',
+    open: 'Pintu terbuka. Alarm berbunyi jika tidak ditutup.',
+    alarm: 'Peringatan! Tutup pintu kulkas.'
+  };
+
+  function bubbleText() {
+    if (traveling) return 'Dalam perjalanan pulang...';
+    if (away) return doorOpen ? 'Sedang pergi. Tidak ada yang dengar buzzer.' : 'Sedang pergi. Kulkas aman.';
+    if (alarm) return 'Bip bip! Ayo tutup pintunya!';
+    if (doorOpen) return 'Eh, pintu kulkas masih terbuka.';
+    return 'Semua aman.';
+  }
+
+  function render(real) {
+    var state = alarm ? 'alarm' : (doorOpen ? 'open' : 'closed');
+    if (state !== lastState) {
+      lastState = state;
+      sim.setAttribute('data-state', state);
+      setText($('bannerText'), BANNER[state]);
+      $('fridge').setAttribute('aria-pressed', doorOpen ? 'true' : 'false');
+      $('fridge').setAttribute('aria-label', doorOpen ? 'Pintu kulkas terbuka. Klik untuk menutup.' : 'Pintu kulkas tertutup. Klik untuk membuka.');
+      setText($('toggle'), doorOpen ? 'Tutup pintu' : 'Buka pintu');
+      setText($('pin4note'), doorOpen ? 'kontak terputus, pintu terbuka' : 'kontak tersambung, pintu tertutup');
+    }
+    sim.setAttribute('data-buzz', buzz ? '1' : '0');
+    setText($('bubble'), bubbleText());
+
+    var p4 = $('pin4');
+    setText(p4, doorOpen ? 'HIGH' : 'LOW');
+    p4.className = 'chip' + (doorOpen ? ' on' : '');
+    var p18 = $('pin18');
+    setText(p18, buzz ? 'HIGH' : 'LOW');
+    p18.className = 'chip' + (buzz ? ' alarm' : '');
+    setText($('pin18note'), buzz ? 'buzzer berbunyi' : (alarm ? 'alarm aktif, jeda antar bunyi' : 'buzzer diam'));
+
+    var span = tgOn ? Math.max(limitMs, tgMs) : limitMs;
+    var el = doorOpen ? V - openedAt : 0;
+    setText($('timerText'), dec(el) + ' detik');
+    $('fill').style.width = Math.min(100, el / span * 100) + '%';
+
+    var pct = Math.max(4, Math.min(100, (temp - 4) / 16 * 100));
+    $('tempFill').style.width = pct + '%';
+    $('tempFill').style.background = 'color-mix(in srgb, var(--alarm) ' + Math.round(pct) + '%, var(--accent))';
+    setText($('tempText'), temp.toFixed(1).replace('.', ',') + ' °C');
+
+    setText($('statAlarm'), alarmCount + ' kali');
+    setText($('statTg'), String(tgCount));
+    setText($('statOn'), String(onTime));
+    setText($('statLate'), String(late));
+    setText($('phoneClock'), hhmm());
+
+    var showHome = away && doorOpen;
+    if ($('goHome').hidden === showHome) $('goHome').hidden = !showHome;
+    $('goHome').disabled = traveling;
+    setText($('goHome'), traveling ? 'Dalam perjalanan... ' + Math.min(100, Math.round((real - travelStart) / TRAVEL * 100)) + '%' : 'Pulang dan tutup pintu');
+
+    setText($('doorHint'), away
+      ? (doorOpen ? 'Anda sedang pergi. Pintu hanya bisa ditutup dengan tombol Pulang.' : 'Anda sedang pergi. Kulkas tertutup, aman.')
+      : 'Klik kulkas atau tombol Buka pintu.');
+    setText($('phoneNote'), tgOn
+      ? (away ? 'Anda sedang pergi: buzzer tidak terdengar, hanya pesan Telegram yang sampai.' : 'Anda di rumah: buzzer terdengar, Telegram menjadi cadangan kalau Anda tidak sadar.')
+      : (away ? 'Telegram mati dan Anda sedang pergi: tidak ada peringatan yang sampai ke Anda.' : 'Telegram mati. Hanya buzzer yang memberi peringatan.'));
+  }
+
+  /* ---------- Kontrol ---------- */
+  function setAway(v) {
+    away = v;
+    sim.setAttribute('data-person', v ? 'away' : 'home');
+    $('posHome').setAttribute('aria-pressed', v ? 'false' : 'true');
+    $('posAway').setAttribute('aria-pressed', v ? 'true' : 'false');
+    $('posHome').disabled = false; $('posAway').disabled = false;
+    $('toggle').disabled = v; $('fridge').disabled = v;
+    sound(buzz);
+  }
+
+  function toggleDoor() { if (away) return; initAudio(); doorOpen = !doorOpen; tick(); }
+  $('toggle').addEventListener('click', toggleDoor);
+  $('fridge').addEventListener('click', toggleDoor);
+
+  $('posHome').addEventListener('click', function () { if (!traveling) { initAudio(); setAway(false); render(performance.now()); } });
+  $('posAway').addEventListener('click', function () { if (!traveling) { initAudio(); setAway(true); render(performance.now()); } });
+
+  $('goHome').addEventListener('click', function () {
+    if (!away || !doorOpen || traveling) return;
+    initAudio();
+    traveling = true; travelStart = performance.now();
+    sim.setAttribute('data-person', 'walking');
+    $('posHome').disabled = true; $('posAway').disabled = true;
+    render(travelStart);
+  });
+
+  $('scenario').addEventListener('click', function () {
+    if (traveling) return;
+    initAudio();
+    if (!doorOpen) doorOpen = true;
+    setAway(true);
+    tick();
+  });
+
+  function resetAll() {
+    pending.forEach(clearTimeout); pending = [];
+    clearTimeout(notifTimer); $('notif').classList.remove('show');
+    traveling = false; doorOpen = false; prevOpen = false;
+    alarm = false; alarmThisCycle = false; setBuzz(false);
+    tgSent = false; tgCount = 0; alarmCount = 0; onTime = 0; late = 0; temp = 4; openedAt = V;
+    setAway(false);
+    logEl.textContent = ''; chatEl.textContent = '';
+    addMsg('Alarm pintu kulkas aktif.');
+    log('Sistem peringatan pintu kulkas siap.');
+    lastState = '';
+    render(performance.now());
+  }
+  $('reset').addEventListener('click', resetAll);
+
+  /* ---------- Pengaturan ---------- */
+  var codeEl = $('code');
+  function refreshCode() {
+    codeEl.textContent = tgOn ? sketchTg(limitMs, tgMs, repMs) : sketchBase(limitMs);
+    setText($('copyMsg'), tgOn ? 'alarm_kulkas_telegram.ino' : 'sketch.ino');
+  }
+
+  function placeMark(id, ms, span) {
+    var m = $(id), p = Math.min(100, ms / span * 100);
+    m.style.left = p + '%';
+    m.classList.toggle('end', p > 82);
+  }
+  function updateMarks() {
+    var span = tgOn ? Math.max(limitMs, tgMs) : limitMs;
+    placeMark('mkBuzz', limitMs, span);
+    placeMark('mkTg', tgMs, span);
+    $('mkTg').hidden = !tgOn;
+  }
+  function updateSpeedHint() {
+    var real = Math.round(limitMs / speed / 100) / 10;
+    setText($('speedHint'), '1 detik nyata = ' + speed + ' detik simulasi. Dengan pengaturan sekarang, buzzer bunyi setelah sekitar ' + String(real).replace('.', ',') + ' detik nyata.');
+  }
+  function refreshAll() { updateMarks(); updateSpeedHint(); refreshCode(); render(performance.now()); }
+
+  function bindRange(id, outId, apply) {
+    $(id).addEventListener('input', function (e) {
+      var s = parseInt(e.target.value, 10);
+      apply(s);
+      setText($(outId), s + ' detik');
+      refreshAll();
+    });
+  }
+  bindRange('limit', 'limitOut', function (s) { limitMs = s * 1000; });
+  bindRange('tgLimit', 'tgLimitOut', function (s) { tgMs = s * 1000; });
+  bindRange('tgRepeat', 'tgRepeatOut', function (s) { repMs = s * 1000; });
+
+  var speedBtns = document.querySelectorAll('#speedSeg button');
+  Array.prototype.forEach.call(speedBtns, function (b) {
+    b.addEventListener('click', function () {
+      speed = parseInt(b.getAttribute('data-speed'), 10);
+      Array.prototype.forEach.call(speedBtns, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      updateSpeedHint();
+    });
+  });
+
+  function applyTgToggle() {
+    tgOn = $('tgOn').checked;
+    $('tgLimit').disabled = !tgOn;
+    $('tgRepeat').disabled = !tgOn;
+    $('tgSettings').style.opacity = tgOn ? '1' : '0.5';
+    $('chat').hidden = !tgOn;
+    $('chatOff').hidden = tgOn;
+    $('tgSteps').hidden = !tgOn;
+    refreshAll();
+  }
+  $('tgOn').addEventListener('change', applyTgToggle);
+
+  $('sound').addEventListener('change', function () { initAudio(); sound(buzz); });
+
+  $('copy').addEventListener('click', function () {
+    var msg = $('copyMsg'), txt = codeEl.textContent;
+    function fallback() {
+      try {
+        var r = document.createRange(); r.selectNodeContents(codeEl);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        document.execCommand('copy');
+      } catch (e) {}
+      msg.textContent = 'Kode terpilih. Tekan Ctrl+C atau tahan lalu salin.';
+    }
+    try {
+      navigator.clipboard.writeText(txt).then(function () { msg.textContent = 'Kode tersalin.'; }, fallback);
+    } catch (e) { fallback(); }
+  });
+
+  /* ---------- Mulai ---------- */
+  applyTgToggle();
+  addMsg('Alarm pintu kulkas aktif.');
+  log('Sistem peringatan pintu kulkas siap.');
+  render(performance.now());
+  setInterval(tick, 50);
+})();
+</script>
+
+</body></html>
